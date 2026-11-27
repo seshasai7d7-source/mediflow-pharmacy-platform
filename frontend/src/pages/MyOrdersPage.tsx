@@ -1,8 +1,6 @@
 
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import {
-  ArrowLeft,
   Package,
   RefreshCw,
   ShoppingBag,
@@ -12,6 +10,8 @@ import {
   XCircle,
   AlertCircle,
 } from "lucide-react";
+
+import AppNavigation from "../components/AppNavigation";
 
 import {
   orderApi,
@@ -96,17 +96,7 @@ export default function MyOrdersPage() {
 
   return (
     <main className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center px-5 py-4 sm:px-8">
-          <Link
-            to="/dashboard"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-emerald-700"
-          >
-            <ArrowLeft size={18} />
-            Back to dashboard
-          </Link>
-        </div>
-      </header>
+      <AppNavigation />
 
       <section className="mx-auto max-w-5xl px-5 py-10 sm:px-8">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -137,7 +127,10 @@ export default function MyOrdersPage() {
         </div>
 
         {error && (
-          <div className="mt-6 flex items-start gap-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-700">
+          <div
+            role="alert"
+            className="mt-6 flex items-start gap-2 rounded-xl bg-rose-50 p-4 text-sm text-rose-700"
+          >
             <AlertCircle size={18} className="mt-0.5 shrink-0" />
             {error}
           </div>
@@ -159,13 +152,13 @@ export default function MyOrdersPage() {
             <p className="mt-2 text-sm text-slate-500">
               Orders created from your approved prescriptions will appear here.
             </p>
-            <Link
-              to="/prescriptions"
+            <a
+              href="/prescriptions"
               className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-800"
             >
               <ShoppingBag size={17} />
               View prescriptions
-            </Link>
+            </a>
           </div>
         ) : (
           <div className="mt-8 space-y-5">

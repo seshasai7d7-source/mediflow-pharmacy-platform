@@ -178,7 +178,9 @@ class PrescriptionItem(TimestampMixin, Base):
     medicine_id: Mapped[int | None] = mapped_column(
         ForeignKey("medicines.id"), nullable=True
     )
-    extracted_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    extracted_name: Mapped[str] = mapped_column(
+        String(200), nullable=False
+    )
     dosage: Mapped[str | None] = mapped_column(String(150))
     quantity: Mapped[int | None] = mapped_column(Integer)
     pharmacist_approved: Mapped[bool] = mapped_column(
@@ -190,11 +192,69 @@ class PrescriptionItem(TimestampMixin, Base):
     customer_consent: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )
+    substitution_request_id: Mapped[int | None] = mapped_column(
+        ForeignKey("generic_substitution_requests.id"),
+        nullable=True,
+    )
 
     __table_args__ = (
         CheckConstraint(
             "quantity IS NULL OR quantity > 0",
             name="ck_prescription_items_quantity",
+        ),
+        UniqueConstraint(
+            "substitution_request_id",
+            name="uq_prescription_items_substitution_request",
+        ),
+    )
+
+
+class GenericSubstitutionRequest(TimestampMixin, Base):
+    __tablename__ = "generic_substitution_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    prescription_id: Mapped[int] = mapped_column(
+        ForeignKey("prescriptions.id"), nullable=False
+    )
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False
+    )
+    pharmacist_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"), nullable=False
+    )
+    original_medicine_id: Mapped[int] = mapped_column(
+        ForeignKey("medicines.id"), nullable=False
+    )
+    proposed_medicine_id: Mapped[int] = mapped_column(
+        ForeignKey("medicines.id"), nullable=False
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False
+    )
+    responded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'declined')",
+            name="ck_generic_substitution_requests_status",
+        ),
+        CheckConstraint(
+            "original_medicine_id != proposed_medicine_id",
+            name="ck_generic_substitution_requests_different_medicines",
+        ),
+        Index(
+            "ix_generic_substitution_requests_customer_status",
+            "customer_id",
+            "status",
+        ),
+        Index(
+            "ix_generic_substitution_requests_prescription_status",
+            "prescription_id",
+            "status",
         ),
     )
 

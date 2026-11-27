@@ -30,6 +30,7 @@ import AdminOverviewPage from "./pages/admin/AdminOverviewPage";
 import AdminUsersPage from "./pages/admin/AdminUsersPage";
 import AdminStoresPage from "./pages/admin/AdminStoresPage";
 import MedicineCataloguePage from "./pages/MedicineCataloguePage";
+import AdminInventoryPage from "./pages/admin/AdminInventoryPage";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000"
@@ -255,6 +256,10 @@ export default function App() {
         <Route
           path="/admin/stores"
           element={<AdminStoresPage />}
+        />
+        <Route
+         path="/admin/inventory"
+         element={<AdminInventoryPage />}
         />
       </Route>
 

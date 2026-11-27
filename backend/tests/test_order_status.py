@@ -436,3 +436,124 @@ def test_cancellation_fails_when_reserved_stock_is_insufficient(client):
     finally:
         db_generator.close()
 
+
+def test_delivery_consumes_reserved_stock_and_records_audit(client):
+    data = create_test_order(client)
+    pharmacist_token = create_pharmacist_token(client)
+
+    endpoint = f"/api/v1/orders/{data['order_id']}/status"
+    headers = {"Authorization": f"Bearer {pharmacist_token}"}
+
+    # Complete the permitted order lifecycle.
+    for status in ("preparing", "ready", "dispatched", "delivered"):
+        response = client.patch(
+            endpoint,
+            json={"status": status},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == status
+
+    available, reserved = get_inventory_values(
+        data["medicine_id"],
+        data["store_id"],
+    )
+
+    # Five units were reserved when the order was created.
+    assert available == 95
+    assert reserved == 0
+
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+
+    try:
+        order = db.get(Order, data["order_id"])
+
+        audit = db.query(AuditLog).filter_by(
+            entity_type="order",
+            entity_id=data["order_id"],
+            action="order.status_updated",
+        ).order_by(AuditLog.id.desc()).first()
+
+        assert order.status == "delivered"
+        assert audit is not None
+        assert audit.details["old_status"] == "dispatched"
+        assert audit.details["new_status"] == "delivered"
+        assert audit.details["consumed_inventory"] == [
+            {
+                "medicine_id": data["medicine_id"],
+                "quantity": 5,
+            }
+        ]
+        assert audit.details["released_inventory"] == []
+
+    finally:
+        db_generator.close()
+
+
+def test_delivery_fails_atomically_when_reserved_stock_is_insufficient(client):
+    data = create_test_order(client)
+    pharmacist_token = create_pharmacist_token(client)
+
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+
+    try:
+        inventory = db.query(Inventory).filter_by(
+            medicine_id=data["medicine_id"],
+            store_id=data["store_id"],
+        ).one()
+
+        # The order needs five units, but only two remain reserved.
+        inventory.reserved_quantity = 2
+        db.commit()
+
+    finally:
+        db_generator.close()
+
+    endpoint = f"/api/v1/orders/{data['order_id']}/status"
+    headers = {"Authorization": f"Bearer {pharmacist_token}"}
+
+    for status in ("preparing", "ready", "dispatched"):
+        response = client.patch(
+            endpoint,
+            json={"status": status},
+            headers=headers,
+        )
+        assert response.status_code == 200, response.text
+
+    response = client.patch(
+        endpoint,
+        json={"status": "delivered"},
+        headers=headers,
+    )
+
+    assert response.status_code == 409
+
+    available, reserved = get_inventory_values(
+        data["medicine_id"],
+        data["store_id"],
+    )
+
+    assert available == 100
+    assert reserved == 2
+
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+
+    try:
+        order = db.get(Order, data["order_id"])
+
+        delivery_audit = db.query(AuditLog).filter_by(
+            entity_type="order",
+            entity_id=data["order_id"],
+            action="order.status_updated",
+        ).filter(
+            AuditLog.details["new_status"].as_string() == "delivered"
+        ).first()
+
+        assert order.status == "dispatched"
+        assert delivery_audit is None
+
+    finally:
+        db_generator.close()

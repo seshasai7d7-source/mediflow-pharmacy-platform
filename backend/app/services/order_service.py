@@ -346,6 +346,7 @@ ORDER_STATUS_TRANSITIONS = {
 }
 
 
+
 def update_order_status(db, order_id, new_status, pharmacist_id):
     try:
         order = db.scalar(
@@ -369,9 +370,11 @@ def update_order_status(db, order_id, new_status, pharmacist_id):
 
         old_status = order.status
         released_items = []
+        consumed_items = []
 
-        # Release reserved inventory when cancelling an order.
-        if new_status == "cancelled":
+        # Cancellation releases reservations without consuming physical stock.
+        # Delivery consumes physical stock and releases its reservation.
+        if new_status in ("cancelled", "delivered"):
             if order.store_id is None:
                 raise ValueError("Order has no assigned store.")
 
@@ -390,30 +393,56 @@ def update_order_status(db, order_id, new_status, pharmacist_id):
                 )
 
             for medicine_id, quantity in quantities.items():
-                result = db.execute(
-                    update(Inventory)
-                    .where(
-                        Inventory.store_id == order.store_id,
-                        Inventory.medicine_id == medicine_id,
-                        Inventory.reserved_quantity >= quantity,
-                    )
-                    .values(
-                        reserved_quantity=(
-                            Inventory.reserved_quantity - quantity
-                        )
-                    )
+                inventory_update = update(Inventory).where(
+                    Inventory.store_id == order.store_id,
+                    Inventory.medicine_id == medicine_id,
+                    Inventory.reserved_quantity >= quantity,
                 )
 
-                if result.rowcount != 1:
-                    raise ValueError(
-                        f"Unable to release reserved stock "
-                        f"for medicine ID {medicine_id}."
+                if new_status == "cancelled":
+                    result = db.execute(
+                        inventory_update.values(
+                            reserved_quantity=(
+                                Inventory.reserved_quantity - quantity
+                            )
+                        )
                     )
 
-                released_items.append({
-                    "medicine_id": medicine_id,
-                    "quantity": quantity,
-                })
+                    if result.rowcount != 1:
+                        raise ValueError(
+                            f"Unable to release reserved stock "
+                            f"for medicine ID {medicine_id}."
+                        )
+
+                    released_items.append({
+                        "medicine_id": medicine_id,
+                        "quantity": quantity,
+                    })
+
+                else:
+                    result = db.execute(
+                        inventory_update.where(
+                            Inventory.available_quantity >= quantity,
+                        ).values(
+                            available_quantity=(
+                                Inventory.available_quantity - quantity
+                            ),
+                            reserved_quantity=(
+                                Inventory.reserved_quantity - quantity
+                            ),
+                        )
+                    )
+
+                    if result.rowcount != 1:
+                        raise ValueError(
+                            f"Unable to consume reserved stock "
+                            f"for medicine ID {medicine_id}."
+                        )
+
+                    consumed_items.append({
+                        "medicine_id": medicine_id,
+                        "quantity": quantity,
+                    })
 
         order.status = new_status
 
@@ -426,6 +455,7 @@ def update_order_status(db, order_id, new_status, pharmacist_id):
                 "old_status": old_status,
                 "new_status": new_status,
                 "released_inventory": released_items,
+                "consumed_inventory": consumed_items,
             },
         )
 

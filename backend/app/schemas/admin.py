@@ -1,10 +1,24 @@
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas.inventory import StoreResponse
-from app.schemas.user import UserResponse
+
+
+class AdminUserResponse(BaseModel):
+    """Admin-facing user representation, including synthetic test emails."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    full_name: str
+    email: str
+    phone: str | None
+    role: Literal["customer", "pharmacist", "admin"]
+    is_active: bool
+    created_at: datetime
 
 
 class AdminUserUpdate(BaseModel):
@@ -21,7 +35,7 @@ class AdminUserUpdate(BaseModel):
 class AdminUserListResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    users: list[UserResponse]
+    users: list[AdminUserResponse]
     total: int
 
 

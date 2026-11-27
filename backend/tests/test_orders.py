@@ -947,3 +947,237 @@ def test_order_uses_only_one_complete_store_for_fulfillment(client):
         assert far_inventory.reserved_quantity == 5
     finally:
         db_generator.close()
+
+
+def test_multi_item_order_transaction_rolls_back_atomically_on_partial_failure(client):
+    db_generator = app.dependency_overrides[get_db]()
+    db = next(db_generator)
+
+    try:
+        customer = User(
+            full_name="Multi-item Customer",
+            email="multi-item-rollback@example.com",
+            password_hash="test-password-hash",
+            role="customer",
+            is_active=True,
+        )
+        store = Store(
+            name="Multi-item Store",
+            address="Test Address",
+            city="Kolkata",
+            pincode="700001",
+            is_active=True,
+        )
+        med_one = Medicine(
+            name="Multi-item Med One",
+            strength="500mg",
+            dosage_form="tablet",
+            schedule_category="H",
+            requires_prescription=True,
+            is_active=True,
+        )
+        med_two = Medicine(
+            name="Multi-item Med Two",
+            strength="250mg",
+            dosage_form="tablet",
+            schedule_category="H",
+            requires_prescription=True,
+            is_active=True,
+        )
+        db.add_all([customer, store, med_one, med_two])
+        db.flush()
+
+        prescription = Prescription(
+            customer_id=customer.id,
+            file_object_key="test/multi-item-rollback.pdf",
+            status="approved",
+        )
+        db.add(prescription)
+        db.flush()
+
+        db.add_all([
+            PrescriptionItem(
+                prescription_id=prescription.id,
+                medicine_id=med_one.id,
+                extracted_name=med_one.name,
+                quantity=3,
+                pharmacist_approved=True,
+            ),
+            PrescriptionItem(
+                prescription_id=prescription.id,
+                medicine_id=med_two.id,
+                extracted_name=med_two.name,
+                quantity=2,
+                pharmacist_approved=True,
+            ),
+        ])
+
+        inv_one = Inventory(
+            store_id=store.id,
+            medicine_id=med_one.id,
+            available_quantity=10,
+            reserved_quantity=0,
+        )
+        inv_two = Inventory(
+            store_id=store.id,
+            medicine_id=med_two.id,
+            available_quantity=10,
+            reserved_quantity=0,
+        )
+        db.add_all([inv_one, inv_two])
+        db.commit()
+
+        # First UPDATE succeeds; second UPDATE fails with rowcount=0.
+        original_execute = db.execute
+        update_calls = 0
+
+        def fail_second_update(statement, *args, **kwargs):
+            nonlocal update_calls
+            if isinstance(statement, Update):
+                update_calls += 1
+                if update_calls == 2:
+                    return SimpleNamespace(rowcount=0)
+            return original_execute(statement, *args, **kwargs)
+
+        db.execute = fail_second_update
+
+        with pytest.raises(
+            ValueError,
+            match="Stock changed during order creation. Please retry.",
+        ):
+            create_order_from_prescription(
+                db=db,
+                customer_id=customer.id,
+                prescription_id=prescription.id,
+            )
+
+        db.refresh(inv_one)
+        db.refresh(inv_two)
+        assert inv_one.reserved_quantity == 0
+        assert inv_two.reserved_quantity == 0
+        assert db.query(Order).filter_by(prescription_id=prescription.id).count() == 0
+    finally:
+        db_generator.close()
+
+
+def test_concurrent_order_requests_cannot_oversell_inventory(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from app.db.database import Base
+
+    db_url = f"sqlite+pysqlite:///{tmp_path / 'concurrent_orders.db'}"
+    engine = create_engine(db_url, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    db = SessionFactory()
+
+    try:
+        customer1 = User(
+            full_name="Concurrent Customer 1",
+            email="concurrent1@example.com",
+            password_hash="test-password-hash",
+            role="customer",
+            is_active=True,
+        )
+        customer2 = User(
+            full_name="Concurrent Customer 2",
+            email="concurrent2@example.com",
+            password_hash="test-password-hash",
+            role="customer",
+            is_active=True,
+        )
+        store = Store(
+            name="Concurrent Store",
+            address="Test Address",
+            city="Kolkata",
+            pincode="700001",
+            is_active=True,
+        )
+        medicine = Medicine(
+            name="Concurrent Med",
+            strength="500mg",
+            dosage_form="tablet",
+            schedule_category="H",
+            requires_prescription=True,
+            is_active=True,
+        )
+        db.add_all([customer1, customer2, store, medicine])
+        db.flush()
+
+        p1 = Prescription(
+            customer_id=customer1.id,
+            file_object_key="test/concurrent1.pdf",
+            status="approved",
+        )
+        p2 = Prescription(
+            customer_id=customer2.id,
+            file_object_key="test/concurrent2.pdf",
+            status="approved",
+        )
+        db.add_all([p1, p2])
+        db.flush()
+
+        db.add_all([
+            PrescriptionItem(
+                prescription_id=p1.id,
+                medicine_id=medicine.id,
+                extracted_name=medicine.name,
+                quantity=5,
+                pharmacist_approved=True,
+            ),
+            PrescriptionItem(
+                prescription_id=p2.id,
+                medicine_id=medicine.id,
+                extracted_name=medicine.name,
+                quantity=5,
+                pharmacist_approved=True,
+            ),
+            Inventory(
+                store_id=store.id,
+                medicine_id=medicine.id,
+                available_quantity=5,
+                reserved_quantity=0,
+            ),
+        ])
+        db.commit()
+        c1_id, c2_id = customer1.id, customer2.id
+        p1_id, p2_id = p1.id, p2.id
+        store_id, med_id = store.id, medicine.id
+    finally:
+        db.close()
+
+    def attempt_order(cid: int, pid: int) -> bool:
+        session = SessionFactory()
+        try:
+            create_order_from_prescription(
+                db=session,
+                customer_id=cid,
+                prescription_id=pid,
+            )
+            return True
+        except Exception:
+            return False
+        finally:
+            session.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(attempt_order, c1_id, p1_id)
+        f2 = pool.submit(attempt_order, c2_id, p2_id)
+        results = [f1.result(), f2.result()]
+
+    assert results.count(True) == 1
+    assert results.count(False) == 1
+
+    check_db = SessionFactory()
+    try:
+        inv = check_db.query(Inventory).filter_by(
+            store_id=store_id,
+            medicine_id=med_id,
+        ).one()
+        assert inv.available_quantity == 5
+        assert inv.reserved_quantity == 5
+    finally:
+        check_db.close()
+        engine.dispose()

@@ -1,7 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  ArrowLeft,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -12,7 +11,9 @@ import {
   RefreshCw,
   XCircle,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+
+import AppNavigation from "../components/AppNavigation";
+
 import {
   prescriptionApi,
   refillApi,
@@ -186,18 +187,12 @@ export default function CustomerRefillsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-6xl space-y-8">
+    <main className="min-h-screen bg-slate-50">
+      <AppNavigation />
+
+      <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <Link
-              to="/dashboard"
-              className="mb-3 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-emerald-700"
-            >
-              <ArrowLeft size={16} />
-              Back to dashboard
-            </Link>
-
             <h1 className="text-3xl font-bold tracking-tight text-slate-900">
               Refill Management
             </h1>
@@ -271,10 +266,7 @@ export default function CustomerRefillsPage() {
               >
                 <option value="">Select a prescription</option>
                 {approvedPrescriptions.map((prescription) => (
-                  <option
-                    key={prescription.id}
-                    value={prescription.id}
-                  >
+                  <option key={prescription.id} value={prescription.id}>
                     Prescription #{prescription.id} —{" "}
                     {prescription.original_filename}
                   </option>

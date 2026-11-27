@@ -217,3 +217,29 @@ def test_dev_login_rejects_inactive_customer(client, monkeypatch):
     assert response.json()["detail"] == (
         "Development customer account is unavailable."
     )
+
+
+def test_expired_jwt_token_is_rejected(client):
+    from datetime import datetime, timedelta, timezone
+    import jwt
+    from app.core.config import get_settings
+
+    register_customer(client, email="expired@example.com")
+    settings = get_settings()
+    expired_payload = {
+        "sub": "1",
+        "iat": datetime.now(timezone.utc) - timedelta(minutes=60),
+        "exp": datetime.now(timezone.utc) - timedelta(minutes=5),
+        "type": "access",
+    }
+    expired_token = jwt.encode(
+        expired_payload,
+        settings.jwt_secret_key,
+        algorithm=settings.jwt_algorithm,
+    )
+
+    response = client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {expired_token}"},
+    )
+    assert response.status_code == 401

@@ -135,6 +135,51 @@ async function request<T>(
   return response.json() as Promise<T>;
 }
 
+
+async function requestBlob(path: string): Promise<Blob> {
+  const headers = new Headers();
+  const token = getToken();
+
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  let response: Response;
+
+  try {
+    response = await fetch(`${API_PREFIX}${path}`, {
+      method: "GET",
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      "Unable to connect to MediFlow. Please check whether the backend is running.",
+      0,
+    );
+  }
+
+  if (!response.ok) {
+    let message = "Unable to retrieve the requested file.";
+
+    try {
+      const errorData = await response.json();
+
+      if (typeof errorData.detail === "string") {
+        message = errorData.detail;
+      } else if (Array.isArray(errorData.detail)) {
+        message = errorData.detail
+          .map((item: { msg?: string }) => item.msg ?? "Invalid input")
+          .join(", ");
+      }
+    } catch {
+      // Keep the default error message.
+    }
+
+    throw new ApiError(message, response.status);
+  }
+
+  return response.blob();
+}
 export const authApi = {
   async login(payload: LoginPayload): Promise<TokenResponse> {
     return request<TokenResponse>("/auth/login", {
@@ -161,6 +206,26 @@ export const authApi = {
   },
 };
 
+export interface GenericSubstitutionConsentItem {
+  id: number;
+  prescription_id: number;
+  original_medicine_id: number;
+  original_medicine_name: string;
+  proposed_medicine_id: number;
+  proposed_medicine_name: string;
+  status: "pending" | "approved" | "declined";
+  created_at: string;
+  responded_at: string | null;
+}
+
+export interface GenericSubstitutionDecisionResponse {
+  id: number;
+  prescription_id: number;
+  original_medicine_id: number;
+  proposed_medicine_id: number;
+  status: "approved" | "declined";
+  responded_at: string;
+}
 export const prescriptionApi = {
   async upload(file: File): Promise<Prescription> {
     const formData = new FormData();
@@ -174,6 +239,25 @@ export const prescriptionApi = {
 
   async getMyPrescriptions(): Promise<Prescription[]> {
     return request<Prescription[]>("/prescriptions/my");
+  },
+
+  async getMySubstitutionRequests(): Promise<GenericSubstitutionConsentItem[]> {
+    return request<GenericSubstitutionConsentItem[]>(
+      "/prescriptions/substitution-requests",
+    );
+  },
+
+  async decideSubstitutionRequest(
+    requestId: number,
+    decision: "approved" | "declined",
+  ): Promise<GenericSubstitutionDecisionResponse> {
+    return request<GenericSubstitutionDecisionResponse>(
+      `/prescriptions/substitution-requests/${requestId}/decision`,
+      {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      },
+    );
   },
 };
 
@@ -217,14 +301,31 @@ export interface PharmacistMedicine {
   requires_prescription: boolean;
 }
 
+export interface GenericSubstitutionProposalPayload {
+  original_medicine_id: number;
+  proposed_medicine_id: number;
+}
+
+export interface GenericSubstitutionRequest {
+  id: number;
+  prescription_id: number;
+  customer_id: number;
+  pharmacist_id: number;
+  original_medicine_id: number;
+  original_medicine_name: string;
+  proposed_medicine_id: number;
+  proposed_medicine_name: string;
+  status: "pending" | "approved" | "declined";
+  created_at: string;
+  responded_at: string | null;
+}
 export interface PrescriptionReviewPayload {
   decision: "approved" | "rejected";
   medicines?: Array<{
     medicine_id: number;
     quantity: number;
     dosage?: string;
-    generic_substitution?: boolean;
-    customer_consent?: boolean;
+    substitution_request_id?: number;
   }>;
   rejection_reason?: string;
 }
@@ -256,6 +357,32 @@ export const pharmacistApi = {
     return request<PharmacistMedicine[]>("/pharmacist/medicines");
   },
 
+  async getPrescriptionFile(prescriptionId: number): Promise<Blob> {
+    return requestBlob(
+      `/pharmacist/prescriptions/${prescriptionId}/file`,
+    );
+  },
+
+  async getSubstitutionRequests(
+    prescriptionId: number,
+  ): Promise<GenericSubstitutionRequest[]> {
+    return request<GenericSubstitutionRequest[]>(
+      `/pharmacist/prescriptions/${prescriptionId}/substitution-requests`,
+    );
+  },
+
+  async createSubstitutionRequest(
+    prescriptionId: number,
+    payload: GenericSubstitutionProposalPayload,
+  ): Promise<GenericSubstitutionRequest> {
+    return request<GenericSubstitutionRequest>(
+      `/pharmacist/prescriptions/${prescriptionId}/substitution-requests`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
   async reviewPrescription(
     prescriptionId: number,
     payload: PrescriptionReviewPayload,
@@ -344,7 +471,6 @@ export const orderApi = {
   },
 };
 
-
 export interface AdminUserListResponse {
   users: User[];
   total: number;
@@ -380,6 +506,15 @@ export interface AdminStoreUpdatePayload {
   latitude?: number | null;
   longitude?: number | null;
   is_active?: boolean;
+}
+
+export interface AdminStoreCreatePayload {
+  name: string;
+  address: string;
+  city: string;
+  pincode: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface AdminPlatformOverview {
@@ -457,7 +592,6 @@ export const adminApi = {
   },
 };
 
-
 export interface CatalogueStoreAvailability {
   store_id: number;
   store_name: string;
@@ -491,7 +625,24 @@ export const storeApi = {
   async getStores(): Promise<AdminStore[]> {
     return request<AdminStore[]>("/stores");
   },
+
+  async createStore(
+    payload: AdminStoreCreatePayload,
+  ): Promise<AdminStore> {
+    return request<AdminStore>("/stores", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
 };
+
+export interface InventoryImportResponse {
+  message: string;
+  records_processed: number;
+  records_created: number;
+  records_updated: number;
+  records_skipped: number;
+}
 
 export const inventoryApi = {
   async getCatalogue(params: {
@@ -511,8 +662,17 @@ export const inventoryApi = {
     const suffix = query.toString() ? `?${query.toString()}` : "";
     return request<MedicineCatalogueResponse>(`/inventory/catalogue${suffix}`);
   },
-};
 
+  async importCsv(file: File): Promise<InventoryImportResponse> {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    return request<InventoryImportResponse>("/inventory/import", {
+      method: "POST",
+      body: formData,
+    });
+  },
+};
 
 export type RefillPlanStatus =
   | "pending_review"

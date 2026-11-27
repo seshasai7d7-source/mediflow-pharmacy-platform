@@ -385,7 +385,7 @@ def test_pharmacist_can_retrieve_prescription_details(client):
     ]
 
     missing = client.get(
-        "/api/v1/pharmacist/prescriptions/999999",
+        f"/api/v1/pharmacist/prescriptions/999999",
         headers={"Authorization": f"Bearer {data['pharmacist_token']}"},
     )
     assert missing.status_code == 404
@@ -464,6 +464,11 @@ def test_prohibited_and_unknown_medicine_schedules_cannot_be_approved(
         {
             "decision": "rejected",
             "medicines": [],
+        },
+        {
+            "decision": "rejected",
+            "medicines": [],
+            "rejection_reason": "   ",
         },
         {
             "decision": "approved",

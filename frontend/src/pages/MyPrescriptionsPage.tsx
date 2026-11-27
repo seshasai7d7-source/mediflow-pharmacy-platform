@@ -1,8 +1,5 @@
-
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import {
-  ArrowLeft,
   FileText,
   Upload,
   RefreshCw,
@@ -11,7 +8,10 @@ import {
   XCircle,
   AlertCircle,
   ShoppingCart,
+  ShieldCheck,
 } from "lucide-react";
+
+import AppNavigation from "../components/AppNavigation";
 
 import {
   prescriptionApi,
@@ -19,6 +19,7 @@ import {
   ApiError,
   type Prescription,
   type PrescriptionStatus,
+  type GenericSubstitutionConsentItem,
 } from "../lib/api";
 
 const statusConfig: Record<
@@ -52,8 +53,29 @@ const statusConfig: Record<
   },
 };
 
+const substitutionStatusConfig = {
+  pending: {
+    label: "Your decision is required",
+    className: "bg-amber-50 text-amber-800",
+    icon: Clock,
+  },
+  approved: {
+    label: "Approved by you",
+    className: "bg-emerald-50 text-emerald-700",
+    icon: CheckCircle,
+  },
+  declined: {
+    label: "Declined by you",
+    className: "bg-rose-50 text-rose-700",
+    icon: XCircle,
+  },
+};
+
 export default function MyPrescriptionsPage() {
   const [prescriptions, setPrescriptions] = useState<Prescription[]>([]);
+  const [substitutionRequests, setSubstitutionRequests] = useState<
+    GenericSubstitutionConsentItem[]
+  >([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -61,11 +83,11 @@ export default function MyPrescriptionsPage() {
   const [success, setSuccess] = useState("");
   const [orderingPrescriptionId, setOrderingPrescriptionId] =
     useState<number | null>(null);
+  const [decidingRequestId, setDecidingRequestId] = useState<number | null>(
+    null,
+  );
 
   async function loadPrescriptions() {
-    setLoading(true);
-    setError("");
-
     try {
       const data = await prescriptionApi.getMyPrescriptions();
       setPrescriptions(data);
@@ -75,13 +97,38 @@ export default function MyPrescriptionsPage() {
           ? err.message
           : "Unable to load your prescriptions.",
       );
+    }
+  }
+
+  async function loadSubstitutionRequests() {
+    try {
+      const data = await prescriptionApi.getMySubstitutionRequests();
+      setSubstitutionRequests(data);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to load substitution consent requests.",
+      );
+    }
+  }
+
+  async function refreshPageData() {
+    setLoading(true);
+    setError("");
+
+    try {
+      await Promise.all([
+        loadPrescriptions(),
+        loadSubstitutionRequests(),
+      ]);
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    void loadPrescriptions();
+    void refreshPageData();
   }, []);
 
   async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
@@ -125,7 +172,7 @@ export default function MyPrescriptionsPage() {
 
       if (fileInput) fileInput.value = "";
 
-      await loadPrescriptions();
+      await refreshPageData();
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -134,6 +181,41 @@ export default function MyPrescriptionsPage() {
       );
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function handleSubstitutionDecision(
+    requestId: number,
+    decision: "approved" | "declined",
+  ) {
+    setError("");
+    setSuccess("");
+    setDecidingRequestId(requestId);
+
+    try {
+      await prescriptionApi.decideSubstitutionRequest(
+        requestId,
+        decision,
+      );
+
+      setSuccess(
+        decision === "approved"
+          ? "Substitution approved. The pharmacist can now continue the prescription review."
+          : "Substitution declined. The pharmacist has been notified of your decision.",
+      );
+
+      await loadSubstitutionRequests();
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to record your substitution decision. Please refresh and try again.",
+      );
+
+      // Refresh the request in case its status changed elsewhere.
+      await loadSubstitutionRequests();
+    } finally {
+      setDecidingRequestId(null);
     }
   }
 
@@ -195,33 +277,21 @@ export default function MyPrescriptionsPage() {
 
   return (
     <main className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center px-5 py-4 sm:px-8">
-          <Link
-            to="/dashboard"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-emerald-700"
-          >
-            <ArrowLeft size={18} />
-            Back to dashboard
-          </Link>
-        </div>
-      </header>
+      <AppNavigation />
 
       <section className="mx-auto max-w-5xl px-5 py-10 sm:px-8">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-100 text-emerald-700">
-              <FileText size={25} />
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-100 text-emerald-700">
+            <FileText size={25} />
+          </div>
 
-            <div>
-              <h1 className="text-2xl font-semibold text-slate-900">
-                My Prescriptions
-              </h1>
-              <p className="text-sm text-slate-500">
-                Upload and track your prescription reviews.
-              </p>
-            </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-900">
+              My Prescriptions
+            </h1>
+            <p className="text-sm text-slate-500">
+              Upload and track your prescription reviews.
+            </p>
           </div>
         </div>
 
@@ -263,20 +333,186 @@ export default function MyPrescriptionsPage() {
           </form>
 
           {error && (
-            <div className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+            <div
+              role="alert"
+              className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700"
+            >
               {error}
             </div>
           )}
 
           {success && (
-            <div className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
+            <div
+              role="status"
+              className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700"
+            >
               {success}
             </div>
           )}
         </div>
 
         <div className="mt-8">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">
+                Substitution consent requests
+              </h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Review and respond when a pharmacist proposes an alternative
+                medicine.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshPageData()}
+              disabled={loading || decidingRequestId !== null}
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw size={15} />
+              Refresh
+            </button>
+          </div>
+
+          {loading ? (
+            <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
+              Loading your requests...
+            </div>
+          ) : substitutionRequests.length === 0 ? (
+            <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+              <ShieldCheck
+                className="mx-auto text-slate-400"
+                size={32}
+              />
+              <h3 className="mt-3 font-semibold text-slate-800">
+                No substitution requests
+              </h3>
+              <p className="mt-2 text-sm text-slate-500">
+                If a pharmacist proposes an alternative medicine, the request
+                will appear here for your decision.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-5 space-y-4">
+              {substitutionRequests.map((request) => {
+                const config = substitutionStatusConfig[request.status];
+                const StatusIcon = config.icon;
+                const isDeciding = decidingRequestId === request.id;
+
+                return (
+                  <article
+                    key={request.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                  >
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                          Prescription #{request.prescription_id}
+                        </p>
+                        <h3 className="mt-1 font-semibold text-slate-900">
+                          Medicine substitution proposal
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Requested on{" "}
+                          {new Date(request.created_at).toLocaleString()}
+                        </p>
+                      </div>
+
+                      <span
+                        className={`inline-flex w-fit items-center gap-2 rounded-full px-3 py-2 text-xs font-semibold ${config.className}`}
+                      >
+                        <StatusIcon size={14} />
+                        {config.label}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                      <div className="rounded-xl bg-slate-50 p-4">
+                        <p className="text-xs font-medium text-slate-500">
+                          Originally prescribed
+                        </p>
+                        <p className="mt-1 font-semibold text-slate-900">
+                          {request.original_medicine_name}
+                        </p>
+                      </div>
+
+                      <div className="hidden text-slate-400 sm:block">
+                        <RefreshCw size={19} />
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+                        <p className="text-xs font-medium text-emerald-700">
+                          Proposed alternative
+                        </p>
+                        <p className="mt-1 font-semibold text-emerald-900">
+                          {request.proposed_medicine_name}
+                        </p>
+                      </div>
+                    </div>
+
+                    {request.status === "pending" ? (
+                      <>
+                        <p className="mt-4 text-sm leading-6 text-slate-600">
+                          A pharmacist has proposed replacing the originally
+                          prescribed medicine with the alternative shown
+                          above. Please review the exact medicines before
+                          making your decision. Your response will be recorded
+                          for the prescription review.
+                        </p>
+
+                        <div className="mt-4 flex flex-wrap gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSubstitutionDecision(
+                                request.id,
+                                "approved",
+                              )
+                            }
+                            disabled={
+                              decidingRequestId !== null || loading
+                            }
+                            className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <CheckCircle size={16} />
+                            {isDeciding ? "Submitting..." : "Approve alternative"}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleSubstitutionDecision(
+                                request.id,
+                                "declined",
+                              )
+                            }
+                            disabled={
+                              decidingRequestId !== null || loading
+                            }
+                            className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <XCircle size={16} />
+                            Decline alternative
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="mt-4 text-sm text-slate-500">
+                        Your decision was recorded
+                        {request.responded_at
+                          ? ` on ${new Date(request.responded_at).toLocaleString()}.`
+                          : "."}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="mt-8">
+          <div className="flex items-center justify-between gap-4">
             <div>
               <h2 className="text-lg font-semibold text-slate-900">
                 Prescription history
@@ -285,16 +521,6 @@ export default function MyPrescriptionsPage() {
                 Track the review status of your uploaded documents.
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={loadPrescriptions}
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-            >
-              <RefreshCw size={15} />
-              Refresh
-            </button>
           </div>
 
           {loading ? (
@@ -366,7 +592,7 @@ export default function MyPrescriptionsPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            handleCreateOrder(prescription.id)
+                            void handleCreateOrder(prescription.id)
                           }
                           disabled={orderingPrescriptionId !== null}
                           className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
@@ -390,7 +616,8 @@ export default function MyPrescriptionsPage() {
           <p className="mt-2 text-sm leading-6 text-amber-800">
             Prescription extraction is only a preliminary aid. A pharmacist
             must review and approve every medicine before an order can be
-            placed. Do not use this platform for medical advice.
+            placed. Review each substitution proposal carefully. Do not use
+            this platform for medical advice.
           </p>
         </div>
       </section>
