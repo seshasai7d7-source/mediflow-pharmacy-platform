@@ -1,41 +1,68 @@
 # MediFlow Pharmacy Platform
 
-> **Prototype Disclaimer:** MediFlow is an internship take-home assignment and portfolio showcase prototype. **It is NOT a production pharmacy application.** Do not use it to process real patient data, real prescriptions, or live clinical dispensing. All demonstrations use synthetic data only.
+> **Prototype Disclaimer:** MediFlow is an ongoing software development project and portfolio showcase prototype. It is **not a production pharmacy application** and has not undergone clinical, regulatory, or production-readiness validation. Do not use it to process real patient data, real prescriptions, payments, or live clinical dispensing. Public demonstrations use synthetic data only.
 
-MediFlow is a full-stack pharmacy ordering, prescription-review, and inventory management prototype built with **FastAPI**, **PostgreSQL**, **SQLAlchemy**, **React 19**, **TypeScript**, and **Google Gemini**.
+MediFlow is a full-stack pharmacy ordering, prescription-review, and inventory management platform built with **FastAPI**, **PostgreSQL**, **SQLAlchemy**, **React 19**, **TypeScript**, and **Google Gemini**.
 
-It demonstrates three role-separated workflows (**Customer**, **Pharmacist**, and **Admin**), AI-assisted prescription extraction with mandatory pharmacist verification, customer consent for generic substitution, atomic inventory reservation, refill plan management, and audit logging.
+The project demonstrates three role-separated workflows (**Customer**, **Pharmacist**, and **Admin**), AI-assisted prescription extraction with mandatory pharmacist verification, customer consent for generic substitution, inventory reservation, refill plan management, and audit logging.
 
----
+The application is publicly deployed as a demonstration environment and continues to be developed and improved.
+
+## Live Demo
+
+| Component | URL |
+|---|---|
+| Public Application | https://mediflow-pharmacy-platform.vercel.app |
+| Backend API | https://mediflow-api-1c0f.onrender.com |
+| Swagger API Documentation | https://mediflow-api-1c0f.onrender.com/docs |
+| Backend Health | https://mediflow-api-1c0f.onrender.com/api/v1/health |
+| Database Readiness | https://mediflow-api-1c0f.onrender.com/api/v1/ready |
+
+Public registration creates customer accounts only. Pharmacist and administrator accounts are provisioned separately and are not available through public registration.
 
 ## Architecture Overview
 
-MediFlow uses a decoupled client–server architecture:
+### Public Deployment Architecture
+
+The public demonstration uses a decoupled architecture:
 
 ```text
-Customer / Pharmacist / Admin (Browser)
-  │
-  ▼  React 19 + TypeScript + Vite + Tailwind CSS v4
-  │  (Role-protected routes, sessionStorage JWT)
-  │
-  ▼  HTTP / JSON + Multipart Form Data (/api/v1/*)
-  │
-FastAPI Backend
-  ├── Authentication & RBAC (JWT HS256, Argon2 password hashing)
-  ├── API Routers (auth, prescriptions, pharmacist, orders, inventory, stores, refills, admin, health)
-  ├── Business Services (order_service, inventory_service, refill_service, prescription_storage)
-  └── AI Extraction Service (Google Gemini API — draft extraction only)
-  │
-  ▼  SQLAlchemy 2.0 ORM + Alembic Migrations
-  │
-PostgreSQL 16 (Docker Compose) / In-Memory SQLite (Pytest)
+                 Public Users
+                      |
+                      v
+             Vercel Frontend
+          React 19 + TypeScript
+                      |
+               HTTPS / JSON
+                      |
+                      v
+              Render Backend
+               FastAPI API
+                      |
+          +-----------+-----------+
+          |           |           |
+          v           v           v
+       Neon       Supabase      Gemini
+    PostgreSQL    Storage        API
+                 (Private)    (AI Drafts)
 ```
 
-- **Frontend:** Handles role-based UI navigation, form validation, and API communication via `VITE_API_BASE_URL`.
-- **Backend:** Enforces authentication, role-based access control (RBAC), request validation, transactional inventory reservation/release, and audit logging.
-- **AI Integration:** Uses Google Gemini (`gemini-2.5-flash`) to extract draft medicine data from uploaded prescription PDFs/images. AI output is **never** treated as medical advice or automatic approval—a pharmacist must review and approve every prescription.
+### Technology Architecture
 
----
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, and React Router.
+- **Backend:** FastAPI with Pydantic validation, SQLAlchemy ORM, and role-based access control.
+- **Database:** PostgreSQL with Alembic-managed migrations.
+- **Authentication:** JWT using HS256 and Argon2 password hashing.
+- **AI Integration:** Google Gemini for draft prescription extraction.
+- **File Storage:** Supabase private object storage for uploaded prescription documents.
+- **Testing:** Pytest, HTTPX, and isolated SQLite test databases.
+
+### Application Responsibilities
+
+- **Frontend:** Handles role-based navigation, form validation, and API communication through `VITE_API_BASE_URL`.
+- **Backend:** Enforces authentication, role-based authorization, request validation, inventory transactions, and audit logging.
+- **AI Integration:** Uses Gemini (`gemini-2.5-flash`) to extract draft medicine information from uploaded prescription files. AI output is never treated as medical advice or automatic approval. Pharmacist review is mandatory.
+- **Storage:** Stores prescription documents privately. Production storage credentials remain on the backend and are never exposed to the frontend.
 
 ## Technology Stack
 
@@ -43,113 +70,144 @@ PostgreSQL 16 (Docker Compose) / In-Memory SQLite (Pytest)
 |---|---|
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4, React Router 7, Lucide Icons |
 | Backend | Python 3.14, FastAPI, Pydantic v2, SQLAlchemy 2.0 |
-| Database | PostgreSQL 16 (local runtime), SQLite (automated tests) |
+| Database | PostgreSQL 16, SQLite for automated tests |
 | Migrations | Alembic |
-| Authentication & Security | PyJWT (`HS256`), `pwdlib` (Argon2) |
-| AI Extraction | Google GenAI SDK (`google-genai`, `gemini-2.5-flash`) |
-| File Validation | `pypdf`, `Pillow` |
+| Authentication | PyJWT (HS256), pwdlib (Argon2) |
+| AI Extraction | Google GenAI SDK, Gemini 2.5 Flash |
+| File Validation | pypdf, Pillow |
+| File Storage | Supabase private Storage |
 | Testing | Pytest, HTTPX |
-| Infrastructure | Docker Compose |
-
----
+| Deployment | Vercel, Render, Neon, Supabase |
 
 ## Feature Overview
 
 ### Customer Workflow
-1. **Register & Sign In:** Public registration creates `customer` accounts (`POST /api/v1/auth/register`). Development demo login (`POST /api/v1/auth/dev-login`) is available only when `APP_ENV=development` and `ENABLE_DEV_AUTH=true`.
-2. **Browse Medicine Catalogue:** Search active medicines and view store-level unreserved availability (`GET /api/v1/inventory/catalogue`) without exposing internal inventory IDs or reserved stock.
-3. **Upload Prescription:** Upload synthetic prescription files (PDF, JPG, PNG up to 10 MB) via `POST /api/v1/prescriptions/upload`. Files are validated by magic bytes/content and stored with server-generated UUID keys.
-4. **Substitution Consent:** View generic substitution proposals (`GET /api/v1/prescriptions/substitution-requests`) showing both original and proposed medicine names, and approve or decline once (`POST /api/v1/prescriptions/substitution-requests/{id}/decision`).
-5. **Place & Track Orders:** Place an order from a pharmacist-approved prescription (`POST /api/v1/orders`) with optional geolocation for nearest-store selection, and track order status (`GET /api/v1/orders`).
-6. **Refill Plans & Requests:** Create refill plans on approved prescriptions, pause/resume/cancel plans, and submit refill requests when due.
+
+1. **Registration and Sign In:** Public registration creates customer accounts through `POST /api/v1/auth/register`.
+2. **Medicine Catalogue:** Search active medicines and view store-level unreserved availability through `GET /api/v1/inventory/catalogue`.
+3. **Prescription Upload:** Upload PDF, JPG, or PNG prescription files up to 10 MB through `POST /api/v1/prescriptions/upload`.
+4. **Substitution Consent:** Review generic substitution proposals and approve or decline them through the substitution-request endpoints.
+5. **Order Placement and Tracking:** Place orders from pharmacist-approved prescriptions and track order status.
+6. **Refill Plans and Requests:** Create refill plans, pause/resume/cancel them, and submit refill requests when eligible.
 
 ### Pharmacist Workflow
-1. **Prescription Review Queue:** View pending `uploaded` prescriptions (`GET /api/v1/pharmacist/prescriptions/queue`).
-2. **Secure Prescription Viewing:** View the original uploaded PDF/image inline (`GET /api/v1/pharmacist/prescriptions/{id}/file`)—strictly restricted to the `pharmacist` role with path-traversal protection and `Cache-Control: private, no-store`.
-3. **Inspect AI Draft & Verify Medicines:** Review the unverified AI extraction draft, select active medicines, quantities, and dosages, and enforce schedule restrictions (Schedule `X`, `NARCOTIC`, and `UNKNOWN` cannot be approved).
-4. **Propose Generic Substitution:** Create a substitution proposal (`POST /api/v1/pharmacist/prescriptions/{id}/substitution-requests`). Approval is blocked while any request is `pending`, and declined/unapproved substitutes cannot be used.
-5. **Approve or Reject Prescription:** Submit final review (`POST /api/v1/pharmacist/prescriptions/{id}/review`).
-6. **Order Lifecycle Management:** Advance orders through `confirmed -> preparing -> ready -> dispatched -> delivered`, or `cancelled` (from `confirmed`, `preparing`, or `ready`). Cancellation releases reserved stock; delivery consumes physical stock and releases reservation atomically.
-7. **Refill Review:** Approve or reject customer refill plans and refill requests.
+
+1. **Prescription Review Queue:** View pending uploaded prescriptions.
+2. **Secure Prescription Viewing:** Access original prescription documents through a pharmacist-restricted file endpoint.
+3. **AI Draft Verification:** Inspect extracted medicine information and manually select or verify medicines, quantities, and dosages.
+4. **Schedule Restrictions:** Prevent approval of restricted Schedule X, NARCOTIC, and UNKNOWN medicine categories.
+5. **Generic Substitution:** Propose alternatives and wait for customer consent before using a substitute.
+6. **Prescription Approval or Rejection:** Submit the final pharmacist review.
+7. **Order Lifecycle Management:** Manage orders through confirmed, preparing, ready, dispatched, delivered, or cancelled states.
+8. **Refill Review:** Review and approve or reject refill plans and refill requests.
 
 ### Admin Workflow
-1. **Platform Overview:** View aggregate counts of users (by role and active status), stores, orders (by status), prescriptions (by status), and inventory (`GET /api/v1/admin/overview`).
-2. **Store Management:** Create new pharmacy stores (`POST /api/v1/stores`), search, filter, and update store details or active status (`GET/PATCH /api/v1/admin/stores`).
-3. **User Management:** Search and filter users by role/status and update user roles or active status (`GET/PATCH /api/v1/admin/users`), with self-demotion/self-deactivation protection.
-4. **Inventory CSV Import:** Upload store/medicine stock via CSV (`POST /api/v1/inventory/import`) with full-batch rollback if `available_quantity` would fall below `reserved_quantity`.
 
----
+1. **Platform Overview:** View aggregate counts of users, stores, orders, prescriptions, and inventory.
+2. **Store Management:** Create stores, search, filter, and update store information.
+3. **User Management:** Search users by role and status and manage account roles and activation status.
+4. **Inventory CSV Import:** Import store-level inventory through CSV with transactional validation and rollback.
 
 ## AI Prescription Extraction
 
-- **Model:** Google Gemini (`gemini-2.5-flash` via `google-genai`).
-- **Behavior:** On prescription upload, the backend sends the validated PDF/image bytes with a strict transcription prompt and Pydantic `PrescriptionExtraction` JSON schema.
-- **Safety Guarantees:**
-  - `needs_manual_review` is always forced to `true`.
-  - AI output is stored as an unverified draft in `prescriptions.ai_extraction_json`.
-  - If `GEMINI_API_KEY` is missing or the Gemini API fails/times out, upload still succeeds with an empty draft and `"AI extraction unavailable. Pharmacist review is required."`
-  - AI extraction **never** approves a prescription or authorizes dispensing.
+- **Model:** Google Gemini (`gemini-2.5-flash`).
+- **Integration:** Google GenAI SDK.
+- **Input:** Validated prescription PDF or image uploads.
+- **Output:** Structured draft extraction validated using Pydantic schemas.
 
----
+### Safety Controls
+
+- AI extraction is a draft only.
+- `needs_manual_review` is always forced to `true`.
+- Extracted information is stored as unverified data.
+- Missing Gemini configuration or API failures do not automatically approve prescriptions.
+- A pharmacist must verify and approve every prescription before ordering.
+- AI extraction is not medical advice and does not authorize dispensing.
+
+## Prescription Storage and Security
+
+The application supports local storage during development and private Supabase Storage for the public deployment.
+
+Security controls include:
+
+- Private Supabase bucket.
+- No public access to prescription files.
+- Backend-only service role credentials.
+- Server-generated document keys.
+- File type and content validation.
+- Maximum upload size of 10 MB.
+- Pharmacist-only secure prescription viewing.
+- Private, no-store response caching for protected prescription documents.
+
+Never expose `SUPABASE_SERVICE_ROLE_KEY` in frontend code or commit real credentials.
 
 ## Database Overview
 
-PostgreSQL 16 stores persistent state across the following core tables (managed by Alembic, head revision `c2f7a91d6e40`):
+PostgreSQL stores persistent application state. Database schema changes are managed using Alembic migrations.
 
-- `users` — Customer, pharmacist, and admin accounts (`role` check constraint, Argon2 `password_hash`).
-- `stores` — Pharmacy locations with optional coordinates (`latitude`, `longitude`).
-- `medicines` — Medicine catalogue with `schedule_category` (`OTC`, `H`, `H1`, `X`, `NARCOTIC`, `UNKNOWN`).
-- `inventory` — Store-level `available_quantity` and `reserved_quantity` with `reserved_quantity <= available_quantity` check constraint.
-- `prescriptions` & `prescription_items` — Uploaded document metadata, AI draft JSON, review status, and pharmacist-verified items.
-- `generic_substitution_requests` — Pharmacist proposals and customer consent decisions (`pending`, `approved`, `declined`) with `responded_at` timestamps.
-- `orders` & `order_items` — Customer orders, assigned store, status lifecycle, and line items.
-- `refill_plans` & `refill_requests` — Pharmacist-reviewed recurring refill schedules and requests.
-- `audit_logs` — Immutable action trail (`actor_id`, `action`, `entity_type`, `entity_id`, `details`, `created_at`).
+Core tables include:
 
----
+- `users` — Customer, pharmacist, and admin accounts.
+- `stores` — Pharmacy store information and coordinates.
+- `medicines` — Medicine catalogue and schedule categories.
+- `inventory` — Store-level available and reserved quantities.
+- `prescriptions` and `prescription_items` — Uploaded document metadata, AI drafts, review status, and verified medicines.
+- `generic_substitution_requests` — Pharmacist proposals and customer decisions.
+- `orders` and `order_items` — Customer orders, assigned stores, status, and line items.
+- `refill_plans` and `refill_requests` — Recurring refill schedules and requests.
+- `audit_logs` — Application action history.
+
+Inventory constraints enforce `reserved_quantity <= available_quantity`.
+
+The public demonstration uses a separate Neon database. It is independent of the local PostgreSQL development database.
 
 ## Project Structure
 
 ```text
 mediflow-pharmacy-platform/
-├── backend/
-│   ├── alembic/                 # Database migrations (head: c2f7a91d6e40)
-│   ├── app/
-│   │   ├── api/v1/              # FastAPI route modules
-│   │   ├── core/                # Config, JWT security, RBAC dependencies
-│   │   ├── db/                  # SQLAlchemy engine and session management
-│   │   ├── models/              # ORM models and constraints
-│   │   ├── schemas/             # Pydantic request/response schemas
-│   │   └── services/            # Order, inventory, refill, storage, Gemini services
-│   ├── tests/                   # Pytest suite (in-memory SQLite)
-│   ├── create_admin.py          # CLI script to provision demo admin
-│   ├── create_pharmacist.py     # CLI script to provision demo pharmacist
-│   ├── requirements.txt
-│   └── .env.example
-├── frontend/
-│   ├── src/
-│   │   ├── auth/                # AuthContext
-│   │   ├── components/          # AppNavigation, ProtectedRoute
-│   │   ├── lib/                 # Typed API client (api.ts)
-│   │   └── pages/               # Customer, Pharmacist, and Admin pages
-│   ├── package.json
-│   └── .env.example
-├── docker-compose.yml           # PostgreSQL 16 service on port 5433
-├── README.md
-├── TDD.md
-└── deployment.md
+|
++-- backend/
+|   +-- alembic/                 # Database migrations
+|   +-- app/
+|   |   +-- api/v1/              # FastAPI route modules
+|   |   +-- core/                # Configuration, JWT, RBAC
+|   |   +-- db/                  # Database engine and sessions
+|   |   +-- models/              # SQLAlchemy models
+|   |   +-- schemas/             # Pydantic schemas
+|   |   +-- services/            # Business and integration services
+|   +-- tests/                   # Automated backend tests
+|   +-- requirements.txt
+|   +-- .env.example
+|
++-- frontend/
+|   +-- src/
+|   |   +-- auth/
+|   |   +-- components/
+|   |   +-- lib/
+|   |   +-- pages/
+|   +-- package.json
+|   +-- .env.example
+|
++-- docs/
+|   +-- public-deployment.md     # Public deployment guide
+|
++-- docker-compose.yml
++-- README.md
++-- deployment.md                # Existing local deployment guide
++-- TDD.pdf                      # Original test documentation
 ```
 
----
-
-## Local Setup & Startup Instructions
+## Local Setup and Development
 
 ### Prerequisites
-- Python 3.14
-- Node.js 20+ and npm
-- Docker Desktop with Docker Compose
 
-### 1. Start PostgreSQL (Docker Compose)
+- Python 3.14
+- Node.js 20 or later
+- npm
+- Docker Desktop with Docker Compose
+- Git
+
+### 1. Start PostgreSQL
 
 From the repository root:
 
@@ -158,11 +216,26 @@ docker compose up -d db
 docker compose ps
 ```
 
-Wait until `mediflow-postgres` reports `healthy`. PostgreSQL is exposed on host port `5433` (database `mediflow`, user `mediflow`).
+Wait until `mediflow-postgres` reports healthy.
 
-### 2. Environment Variables
+The local PostgreSQL service uses:
 
-**Backend (`backend/.env`):** Copy `backend/.env.example` to `backend/.env` and configure:
+- Host: `localhost`
+- Port: `5433`
+- Database: `mediflow`
+- User: `mediflow`
+
+### 2. Configure the Backend
+
+Copy the example environment file:
+
+```powershell
+Copy-Item backend\.env.example backend\.env
+```
+
+Configure the local database URL, JWT secret, and optional Gemini and Supabase settings in `backend/.env`.
+
+Example local configuration:
 
 ```env
 APP_NAME=MediFlow API
@@ -178,15 +251,15 @@ ACCESS_TOKEN_EXPIRE_MINUTES=30
 
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-2.5-flash
+
+SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_BUCKET_NAME=mediflow-prescriptions
 ```
 
-**Frontend (`frontend/.env`):** Copy `frontend/.env.example` to `frontend/.env` (optional; defaults to `http://localhost:8000`):
+Use your own local development credentials. Never commit `.env` files or production secrets.
 
-```env
-VITE_API_BASE_URL=http://localhost:8000
-```
-
-### 3. Install, Migrate & Start Backend
+### 3. Install and Start the Backend
 
 ```powershell
 cd backend
@@ -198,50 +271,59 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-- **API Root:** `http://127.0.0.1:8000/`
-- **Swagger UI:** `http://127.0.0.1:8000/docs`
-- **ReDoc:** `http://127.0.0.1:8000/redoc`
-- **Health (Liveness):** `http://127.0.0.1:8000/api/v1/health`
-- **Readiness (DB check):** `http://127.0.0.1:8000/api/v1/ready`
+Backend endpoints:
 
-#### Provisioning Demo Pharmacist & Admin Accounts
-Public registration creates `customer` accounts only. To provision privileged demo accounts:
+| Endpoint | URL |
+|---|---|
+| API Root | http://127.0.0.1:8000/ |
+| Swagger | http://127.0.0.1:8000/docs |
+| ReDoc | http://127.0.0.1:8000/redoc |
+| Health | http://127.0.0.1:8000/api/v1/health |
+| Readiness | http://127.0.0.1:8000/api/v1/ready |
 
-```powershell
-$env:DEMO_ADMIN_EMAIL = "admin.demo@mediflow.local"
-$env:DEMO_ADMIN_PASSWORD = "YourStrongAdminPassword123"
-python .\create_admin.py
+### 4. Configure and Start the Frontend
 
-$env:DEMO_PHARMACIST_EMAIL = "pharmacist.demo@mediflow.local"
-$env:DEMO_PHARMACIST_PASSWORD = "YourStrongPharmacistPassword123"
-python .\create_pharmacist.py
-```
-
-### 4. Install & Start Frontend
-
-In a second PowerShell terminal:
+Open a second PowerShell terminal.
 
 ```powershell
 cd frontend
 npm install
+```
+
+Optionally create the local frontend environment file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Start the development server:
+
+```powershell
 npm run dev
 ```
 
-Open `http://localhost:5173`.
+Open:
 
----
+http://localhost:5173
 
-## Testing & Verification
+The frontend uses `VITE_API_BASE_URL` to locate the backend API.
+
+## Testing and Verification
 
 ### Backend Automated Tests
-Tests run against an isolated in-memory SQLite database (with mocked Gemini API calls where applicable) and do **not** touch PostgreSQL:
+
+The backend test suite uses an isolated SQLite database and mocked external services where applicable.
+
+Run:
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Latest verified result: **253 passed, 1 warning**.
+Latest recorded regression result: **263 passed, 1 warning**.
+
+This is the latest previously verified result, not a claim that the test suite was rerun as part of this documentation update.
 
 ### Frontend Production Build
 
@@ -250,14 +332,61 @@ cd frontend
 npm run build
 ```
 
-TypeScript compilation (`tsc -b`) and Vite production bundling (`vite build`) output to `frontend/dist/`.
+The build runs TypeScript compilation and Vite production bundling. Output is generated in `frontend/dist/`.
+
+### Verification Coverage
+
+- Backend automated regression tests completed.
+- Frontend production build verified.
+- Local customer, pharmacist, and admin acceptance workflows tested.
+- Public deployment customer-side smoke test completed, including registration, login, dashboard, medicine catalogue, and prescriptions.
+- Public pharmacist/admin workflows have not been independently reverified as part of the public deployment smoke test.
+
+## Public Deployment
+
+The public demonstration is deployed using free-tier services:
+
+| Service | Responsibility |
+|---|---|
+| Vercel | React frontend hosting |
+| Render | FastAPI backend hosting |
+| Neon | Managed PostgreSQL database |
+| Supabase | Private prescription document storage |
+| Google Gemini | AI-assisted draft extraction |
+
+For deployment configuration, environment variables, health checks, and operational notes, see:
+
+**[Public Deployment Guide](docs/public-deployment.md)**
+
+The original `deployment.md` local deployment guide is retained separately.
+
+## Known Limitations
+
+- **Prototype Only:** Not suitable for clinical or production pharmacy use.
+- **No Payment Gateway:** Orders currently use a `total_amount` of `0.00`. Live UPI, card, COD, and payment reconciliation are not implemented.
+- **Medicine Pricing:** A complete commercial pricing catalogue is outside the current prototype scope.
+- **AI Reliability:** AI extraction can be incomplete or unavailable and always requires pharmacist verification.
+- **Manual Refill Requests:** Automated background scheduling and SMS/WhatsApp notifications are not implemented.
+- **Authentication:** OTP login and family/caregiver profiles are not implemented.
+- **Free-Tier Hosting:** Public demo availability and response times depend on third-party free-tier service limits. Render free services may sleep when inactive.
+- **No Real Patient Data:** All demonstration data must be synthetic.
+
+## Security and Responsible Use
+
+- Do not upload real prescriptions or patient information.
+- Do not commit API keys, passwords, database URLs, JWT secrets, or service role keys.
+- Do not expose backend secrets through Vite environment variables.
+- Public registration is restricted to customer accounts.
+- Privileged accounts must be provisioned through controlled administrative processes.
+- Prescription documents must remain in private storage.
+- AI output must never replace pharmacist review.
+
+## Project Status
+
+MediFlow is an actively maintained software project. Development focuses on improving workflows, testing, security, deployment reliability, and documentation.
+
+The public deployment is intended for demonstration and portfolio evaluation, not real-world pharmacy operations.
 
 ---
 
-## Known Limitations & Prototype Disclaimer
-
-- **Not for Clinical or Production Use:** This prototype has not undergone regulatory, HIPAA/privacy, or clinical validation. Use synthetic data only.
-- **No Payment Gateway:** Orders are recorded with `total_amount` of `0.00`; live payment processing (UPI, cards, COD) and medicine pricing catalogues are out of scope.
-- **Draft AI Extraction:** Gemini extraction can be incomplete or unavailable and always requires manual pharmacist verification.
-- **Manual Refill Requests:** Refill plans require explicit customer request submission and pharmacist/admin approval; automated background scheduling and SMS/WhatsApp notifications are not implemented.
-- **Authentication Scope:** OTP login and family/caregiver profiles are not implemented.
+**Built with FastAPI, React, PostgreSQL, and Google Gemini.**
