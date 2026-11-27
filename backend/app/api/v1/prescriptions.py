@@ -1,7 +1,6 @@
 
 import logging
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
@@ -25,6 +24,7 @@ from app.schemas.prescription import (
 )
 from app.services.prescription_storage import (
     STORAGE_DIR,
+    delete_prescription_file,
     save_prescription_file,
 )
 from app.services.gemini_extraction import extract_prescription
@@ -94,8 +94,16 @@ async def upload_prescription(
     except Exception:
         db.rollback()
 
-        stored_file = Path(STORAGE_DIR) / Path(storage_key).name
-        stored_file.unlink(missing_ok=True)
+        try:
+            await run_in_threadpool(
+                delete_prescription_file,
+                storage_key,
+                STORAGE_DIR,
+            )
+        except Exception:
+            logger.exception(
+                "Failed to clean up prescription file after DB failure."
+            )
 
         logger.exception("Failed to save prescription record.")
 

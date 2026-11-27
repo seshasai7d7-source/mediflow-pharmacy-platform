@@ -1,11 +1,13 @@
+
+import logging
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
+from starlette.concurrency import run_in_threadpool
 
 from app.core.dependencies import require_roles
 from app.db.database import get_db
@@ -17,7 +19,10 @@ from app.models import (
     PrescriptionItem,
     User,
 )
-from app.services.prescription_storage import STORAGE_DIR
+from app.services.prescription_storage import (
+    STORAGE_DIR,
+    download_prescription_file,
+)
 
 from app.schemas.pharmacist import (
     GenericSubstitutionProposalRequest,
@@ -27,6 +32,8 @@ from app.schemas.pharmacist import (
     PrescriptionReviewRequest,
     PrescriptionReviewResponse,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pharmacist", tags=["Pharmacist"])
 
@@ -167,7 +174,7 @@ def get_prescription_details(
 
 
 @router.get("/prescriptions/{prescription_id}/file")
-def view_prescription_file(
+async def view_prescription_file(
     prescription_id: int,
     current_user: User = Depends(require_roles("pharmacist")),
     db: Session = Depends(get_db),
@@ -195,24 +202,6 @@ def view_prescription_file(
 
     extension = match.group(2)
 
-    try:
-        storage_root = STORAGE_DIR.resolve()
-        file_path = (storage_root / f"{match.group(1)}.{extension}").resolve(
-            strict=True
-        )
-
-        # Reject paths outside the dedicated prescription storage directory.
-        file_path.relative_to(storage_root)
-
-        if not file_path.is_file():
-            raise FileNotFoundError
-
-    except (OSError, ValueError, RuntimeError):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Prescription file not found.",
-        )
-
     trusted_content_types = {
         "pdf": "application/pdf",
         "jpg": "image/jpeg",
@@ -220,17 +209,43 @@ def view_prescription_file(
         "png": "image/png",
     }
 
-    return FileResponse(
-        path=file_path,
+    try:
+        file_bytes = await run_in_threadpool(
+            download_prescription_file,
+            storage_key,
+            STORAGE_DIR,
+        )
+
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Prescription file not found.",
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        logger.exception(
+            "Prescription file retrieval failed for prescription %s.",
+            prescription_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Prescription storage is temporarily unavailable.",
+        ) from exc
+
+    return Response(
+        content=file_bytes,
         media_type=trusted_content_types[extension],
-        filename=f"prescription.{extension}",
-        content_disposition_type="inline",
         headers={
+            "Content-Disposition": (
+                f'inline; filename="prescription.{extension}"'
+            ),
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "private, no-store",
         },
     )
-
 
 
 @router.post(
@@ -496,6 +511,7 @@ def review_prescription(
                         "Classify it before approval."
                     ),
                 )
+
             if item.substitution_request_id is None:
                 previous_substitution = db.scalar(
                     select(GenericSubstitutionRequest.id).where(

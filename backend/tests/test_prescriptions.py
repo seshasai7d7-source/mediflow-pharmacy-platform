@@ -43,6 +43,14 @@ def mock_gemini_extraction(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def use_local_prescription_storage(monkeypatch):
+    monkeypatch.setattr(
+        storage,
+        "_storage_uses_supabase",
+        lambda: False,
+    )
+
 def register_and_login(client):
     client.post(
         "/api/v1/auth/register",

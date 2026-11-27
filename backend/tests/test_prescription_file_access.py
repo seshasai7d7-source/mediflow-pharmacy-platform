@@ -1,10 +1,20 @@
-from uuid import uuid4
 
+import pytest
+from uuid import uuid4
+from app.services import prescription_storage as storage
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import get_db
 from app.core.security import create_access_token, hash_password
 from app.models import Prescription, User
+
+@pytest.fixture(autouse=True)
+def use_local_prescription_storage(monkeypatch):
+    monkeypatch.setattr(
+        storage,
+        "_storage_uses_supabase",
+        lambda: False,
+    )
 
 
 def create_file_test_data(client, storage_key):
