@@ -1,412 +1,270 @@
-# MediFlow Pharmacy Platform
-## Deployment Guide
+# MediFlow Public Deployment Guide
 
-**GitHub Repository:** https://github.com/seshasai7d7-source/mediflow-pharmacy-platform
+This document describes the public demonstration deployment of the MediFlow Pharmacy Platform.
 
-**Version:** 1.1  
-**Date:** November 2026  
-**Deployment Status:** Local development and demonstration only
+MediFlow is a portfolio and software development prototype. It is not intended for real pharmacy operations, clinical dispensing, or real patient information.
 
----
+## 1. Deployment Architecture
 
-## 1. Overview
+The public demonstration uses the following services:
 
-This guide describes how to configure, run, and verify the MediFlow Pharmacy Platform in a local development or demonstration environment.
+| Service | Responsibility |
+|---|---|
+| Vercel | React frontend hosting |
+| Render | FastAPI backend hosting |
+| Neon | Managed PostgreSQL database |
+| Supabase | Private prescription document storage |
+| Google Gemini | AI-assisted draft prescription extraction |
 
-The application consists of:
+### Application URLs
 
-- React 19 and TypeScript frontend.
-- FastAPI backend.
-- PostgreSQL 16 database.
-- Google Gemini API integration for AI-assisted prescription information extraction.
+| Component | URL |
+|---|---|
+| Frontend | https://mediflow-pharmacy-platform.vercel.app |
+| Backend | https://mediflow-api-1c0f.onrender.com |
+| Swagger API Documentation | https://mediflow-api-1c0f.onrender.com/docs |
+| Health Endpoint | https://mediflow-api-1c0f.onrender.com/api/v1/health |
+| Readiness Endpoint | https://mediflow-api-1c0f.onrender.com/api/v1/ready |
 
-The application includes customer authentication, prescription submission, pharmacist review, order management, inventory reservation, refill plan and request workflows, and administrative functionality.
+## 2. Frontend Deployment — Vercel
 
-This is not a production deployment. Use synthetic demonstration data only.
+The frontend is deployed through Vercel using the GitHub repository.
 
-## 2. Prerequisites
-
-Install the following:
-
-- Windows 10/11 or a compatible operating system.
-- Python 3.14.
-- Node.js 20 or newer.
-- npm.
-- Docker Desktop with Docker Compose.
-- Git.
-
-Verify installations:
-
-```powershell
-python --version
-node --version
-npm --version
-docker --version
-docker compose version
-git --version
-```
-
-## 3. Obtain the Source Code
-
-Clone the public repository:
-
-```powershell
-git clone https://github.com/seshasai7d7-source/mediflow-pharmacy-platform.git
-cd mediflow-pharmacy-platform
-```
-
-If the repository is already available locally, open PowerShell in its root directory.
-
-## 4. Start PostgreSQL
-
-From the repository root:
-
-```powershell
-docker compose up -d db
-docker compose ps
-```
-
-Wait for the PostgreSQL health check to report healthy.
-
-The supplied Docker Compose configuration uses:
+Configuration:
 
 | Setting | Value |
 |---|---|
-| Database | mediflow |
-| Username | mediflow |
-| Host port | 5433 |
-| Container port | 5432 |
-| Container | mediflow-postgres |
+| Framework | Vite |
+| Root Directory | `frontend` |
+| Install Command | `npm install` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
 
-The Compose configuration contains a development-only default database password. It must be replaced with a strong local value before using the environment beyond a local demonstration.
+### Environment Variable
 
-If you change the database credentials, keep the Compose configuration and backend `DATABASE_URL` consistent.
+Configure the following variable in the Vercel project:
 
-## 5. Configure the Backend
-
-Navigate to the backend directory:
-
-```powershell
-cd backend
+```env
+VITE_API_BASE_URL=https://mediflow-api-1c0f.onrender.com
 ```
 
-Create and activate a virtual environment:
+The frontend uses this value to communicate with the deployed FastAPI backend.
 
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-```
+Only public frontend configuration should use the `VITE_` prefix. Never expose database credentials, JWT secrets, Gemini API keys, or Supabase service role keys through frontend environment variables.
 
-Install dependencies:
+## 3. Backend Deployment — Render
 
-```powershell
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
+The FastAPI backend is deployed as a Python web service.
 
-Create the local environment file:
+Configuration:
 
-```powershell
-Copy-Item .env.example .env
-```
-
-Edit `backend/.env` and configure the following variables:
-
-| Variable | Description |
+| Setting | Value |
 |---|---|
-| APP_NAME | Application name |
-| APP_ENV | Application environment |
-| ENABLE_DEV_AUTH | Development authentication setting |
-| API_V1_PREFIX | Versioned API prefix |
-| DATABASE_URL | PostgreSQL connection string |
-| FRONTEND_ORIGINS | Allowed frontend origins |
-| JWT_SECRET_KEY | Secret used for signing JWTs |
-| JWT_ALGORITHM | JWT signing algorithm |
-| ACCESS_TOKEN_EXPIRE_MINUTES | Access token lifetime |
-| GEMINI_API_KEY | Optional Gemini API key |
-| GEMINI_MODEL | Gemini model name |
+| Service | `mediflow-api` |
+| Runtime | Python |
+| Root Directory | `backend` |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| Region | Singapore |
+| Plan | Free |
 
-For the supplied Docker Compose configuration, the database URL must use host port `5433`:
+### Environment Variables
 
-```text
-postgresql+psycopg://mediflow:YOUR_PASSWORD@localhost:5433/mediflow
-```
+Configure these variables in the Render service settings:
 
-Replace `YOUR_PASSWORD` with the password configured for your local database.
-
-Generate a strong, unique JWT secret. Do not use a sample or default secret outside local development.
-
-To enable Gemini extraction, configure a valid API key. If Gemini is unavailable or extraction is incomplete, the prescription workflow must be handled through pharmacist review and the application's manual-review fallback.
-
-## 6. Apply Database Migrations
-
-With the backend virtual environment active and the terminal in the `backend` directory:
-
-```powershell
-alembic upgrade head
-```
-
-This applies the database schema migrations, including the refill-related tables.
-
-## 7. Configure Demonstration Accounts
-
-Privileged demonstration accounts are provisioned separately from public customer registration.
-
-Create or update the administrator account:
-
-```powershell
-$env:DEMO_ADMIN_EMAIL = "admin.demo@gmail.com"
-$env:DEMO_ADMIN_PASSWORD = Read-Host "Enter the demo admin password" -AsSecureString | ForEach-Object {
-    [System.Net.NetworkCredential]::new("", $_).Password
-}
-
-python .\create_admin.py
-```
-
-Create or update the pharmacist account:
-
-```powershell
-$env:DEMO_PHARMACIST_EMAIL = "pharmacist.demo@mediflow.local"
-$env:DEMO_PHARMACIST_PASSWORD = Read-Host "Enter the demo pharmacist password" -AsSecureString | ForEach-Object {
-    [System.Net.NetworkCredential]::new("", $_).Password
-}
-
-python .\create_pharmacist.py
-```
-
-Use a different strong password of at least 12 characters for each account.
-
-The scripts:
-
-- Read account credentials from environment variables.
-- Create the account if it does not exist.
-- Update the password hash if the account already exists with the expected role.
-- Reject an existing account if its role does not match.
-- Do not print passwords or access tokens.
-
-The environment variables are local to the current PowerShell session. Do not commit credentials or place real passwords in this guide.
-
-### Demonstration login identifiers
-
-| Role | Email |
+| Variable | Purpose |
 |---|---|
-| Administrator | admin.demo@gmail.com |
-| Pharmacist | pharmacist.demo@mediflow.local |
-| Customer | Register through the application |
+| `APP_NAME` | Application name |
+| `APP_ENV` | Set to `production` |
+| `ENABLE_DEV_AUTH` | Set to `false` |
+| `API_V1_PREFIX` | API prefix, `/api/v1` |
+| `DATABASE_URL` | Neon PostgreSQL connection URI |
+| `FRONTEND_ORIGINS` | Public Vercel frontend origin |
+| `JWT_SECRET_KEY` | Strong production JWT secret |
+| `JWT_ALGORITHM` | `HS256` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Access token lifetime |
+| `GEMINI_API_KEY` | Google Gemini API key |
+| `GEMINI_MODEL` | `gemini-2.5-flash` |
+| `SUPABASE_URL` | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | Backend-only Supabase service role key |
+| `SUPABASE_BUCKET_NAME` | `mediflow-prescriptions` |
 
-The administrator and pharmacist passwords are the values configured locally during account setup. No shared password is included in this document.
+Do not put actual secret values in this documentation or commit them to Git.
 
-## 8. Start the Backend
+`FRONTEND_ORIGINS` must match the deployed frontend origin. The application configuration supports comma-separated origins.
 
-From the `backend` directory:
+## 4. Database Deployment — Neon
 
-```powershell
-uvicorn app.main:app --reload
-```
+The public demonstration uses a dedicated Neon PostgreSQL database.
 
-The backend is available at:
+Configuration recorded for the demonstration:
 
-- API: http://127.0.0.1:8000
-- Swagger UI: http://127.0.0.1:8000/docs
-- Health endpoint: http://127.0.0.1:8000/api/v1/health
+- Project: `mediflow-public-demo`
+- Plan: Free
+- Branch: `production`
+- Database: `neondb`
+- Migration management: Alembic
 
-Keep this terminal running.
+The public database is separate from the local PostgreSQL development database.
 
-## 9. Configure and Start the Frontend
-
-Open another PowerShell terminal and navigate to the frontend directory:
-
-```powershell
-cd frontend
-```
-
-Install dependencies:
-
-```powershell
-npm install
-```
-
-Create the local environment file:
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Configure the frontend environment variable:
+The approved Alembic migrations were applied to Neon, and the recorded migration head is:
 
 ```text
-VITE_API_BASE_URL=http://localhost:8000
+c2f7a91d6e40
 ```
 
-Start the frontend:
+A read-only verification script, `backend/verify_neon.py`, was used to check the database tables.
 
-```powershell
-npm run dev
-```
+The public database was initially verified without application seed data. Public registrations and subsequent demonstration activity may create synthetic records.
 
-Open the application:
+### Database Safety
 
-http://localhost:5173
+- Never use the public database URL for local destructive testing.
+- Never run migrations against the original local database as part of deployment verification.
+- Back up or isolate databases before performing schema or data maintenance.
+- Keep database connection credentials out of source control.
 
-## 10. Verification
+## 5. Prescription Storage — Supabase
 
-### Database
+Supabase Storage is configured for private prescription document storage.
 
-From the repository root:
+Recorded configuration:
 
-```powershell
-docker compose ps
-```
+| Setting | Value |
+|---|---|
+| Project | `mediflow-storage` |
+| Plan | Free |
+| Bucket | `mediflow-prescriptions` |
+| Bucket visibility | Private |
+| Maximum file size | 10 MB |
+| Accepted formats | PDF, JPEG, PNG |
 
-Confirm that the PostgreSQL container is healthy.
+### Storage Security
 
-### Backend
+- Public bucket access is disabled.
+- The backend communicates with Supabase Storage.
+- The service role key is stored only in backend environment configuration.
+- Prescription files use server-generated identifiers.
+- Protected prescription viewing is restricted to authorized pharmacists.
+- Local storage fallback is retained for development.
+- Production storage requests fail safely when required storage configuration is missing.
 
-Open:
+Never publish prescription files or upload real patient information to the demonstration.
 
-http://127.0.0.1:8000/api/v1/health
+## 6. AI Integration — Google Gemini
 
-Confirm that the API responds successfully.
+The backend uses Google Gemini through the Google GenAI SDK.
 
-### API documentation
-
-Open:
-
-http://127.0.0.1:8000/docs
-
-Confirm that Swagger UI loads.
-
-### Frontend
-
-Open:
-
-http://localhost:5173
-
-Verify that the application loads and reports backend connectivity.
-
-### Customer workflow
-
-Using synthetic data:
-
-1. Register a customer account.
-2. Sign in as the customer.
-3. Browse the medicine inventory.
-4. Submit a synthetic prescription document.
-5. View the prescription status.
-6. View available order information.
-7. Create and manage a refill plan using an eligible approved prescription.
-
-### Pharmacist workflow
-
-1. Sign in using the pharmacist demonstration account.
-2. Open the prescription review queue.
-3. Inspect a submitted synthetic prescription.
-4. Review the extracted medicine information.
-5. Test the manual-review fallback where applicable.
-6. Reject an invalid synthetic prescription.
-7. Approve a suitable synthetic prescription.
-8. Open Pharmacist Order Management.
-9. Verify supported order status transitions:
-
-   `confirmed → preparing → ready → dispatched → delivered`
-
-10. Refresh the page and verify that the order status persists.
-11. Review pending refill plans and refill requests.
-
-Do not approve invalid synthetic prescriptions.
-
-### Administrator workflow
-
-1. Sign in using the administrator demonstration account.
-2. Open the administrative overview.
-3. Review user and store information.
-4. Verify available operational counts and status information.
-5. Test supported user and store management operations.
-
-### Authorization
-
-Verify that:
-
-- Customers cannot access pharmacist-only operations.
-- Customers cannot access administrator-only operations.
-- Pharmacist accounts cannot access administrator-only operations.
-- Public registration creates customer accounts only.
-
-## 11. Run Automated Tests
-
-From the `backend` directory with the virtual environment active:
-
-```powershell
-python -m pytest -q
-```
-
-Latest development verification:
+Configured model:
 
 ```text
-214 passed; 98% coverage
+gemini-2.5-flash
 ```
 
-The test suite uses isolated test database configuration and mocked external AI behavior where appropriate.
+The AI integration extracts draft medicine information from uploaded prescription files.
 
-## 12. Build the Frontend
+Important safeguards:
 
-From the `frontend` directory:
+- AI output is treated as unverified draft information.
+- Manual pharmacist review is mandatory.
+- AI extraction does not approve prescriptions.
+- AI extraction does not authorize medicine dispensing.
+- Missing API configuration or an API failure must not bypass pharmacist review.
 
-```powershell
-npm run build
+The Gemini API key is stored only in the backend environment.
+
+## 7. Health and Readiness Verification
+
+The deployed backend exposes two verification endpoints.
+
+### Health
+
+```http
+GET /api/v1/health
 ```
 
-Vite generates the production frontend assets in:
+This endpoint checks whether the backend application is responding.
 
-```text
-frontend/dist/
+### Readiness
+
+```http
+GET /api/v1/ready
 ```
 
-Latest development verification completed successfully.
+This endpoint checks database connectivity.
 
-## 13. Shutdown
+Expected readiness response:
 
-Stop the frontend and backend using `Ctrl + C` in their respective terminals.
-
-Stop PostgreSQL from the repository root:
-
-```powershell
-docker compose down
+```json
+{
+  "status": "ready",
+  "database": "connected"
+}
 ```
 
-To remove the local database volume as well:
+These endpoints can also be tested through the public Swagger documentation.
 
-```powershell
-docker compose down -v
-```
+## 8. Deployment Verification Status
 
-**Warning:** Removing the volume permanently deletes the local PostgreSQL database and its stored data.
+The following verification was recorded during the public deployment process.
 
-## 14. Security and Deployment Notes
+| Area | Status |
+|---|---|
+| Neon database provisioning | Complete |
+| Neon Alembic migrations | Complete |
+| Supabase private bucket configuration | Complete |
+| Supabase storage integration test | Complete |
+| Render backend deployment | Complete |
+| Backend health verification | Complete |
+| Database readiness verification | Complete |
+| Vercel frontend deployment | Complete |
+| Frontend-to-backend connectivity | Verified |
+| Public customer registration | Verified |
+| Public customer login | Verified |
+| Customer dashboard | Verified |
+| Medicine catalogue | Verified |
+| Customer prescriptions page | Verified |
+| Local customer, pharmacist, and admin acceptance testing | Complete |
+| Public pharmacist/admin workflows | Not independently reverified in the public smoke test |
 
-- Do not commit `.env` files or API credentials.
-- Use strong, unique secrets.
-- Do not expose the local PostgreSQL port publicly.
-- Use HTTPS in a real deployment.
-- Restrict access to uploaded prescription documents.
-- Use managed secrets and secure database credentials.
-- Configure backups, monitoring, and access logging.
-- Perform appropriate privacy, security, and regulatory reviews before real pharmacy use.
-- Rotate demonstration credentials before any deployment beyond local evaluation.
+Backend automated regression testing was previously recorded at 263 passed and 1 warning. Frontend production builds were also verified during development.
 
-## 15. Known Limitations
+These are recorded verification results, not a claim that every check was rerun during this documentation update.
 
-This deployment is intended for development and demonstration purposes.
+## 9. Free-Tier Hosting Considerations
 
-- Payment gateway integration is not implemented.
-- Medicine pricing is not configured as a complete business pricing catalogue.
-- AI extraction requires pharmacist review.
-- Refill requests require explicit customer and pharmacist/admin actions; automated reminders and recurring orders are not implemented.
-- OTP authentication, family profiles, and multilingual interfaces are not implemented.
-- Production hosting, monitoring, backup automation, and regulatory validation are not included.
+The demonstration uses free-tier hosting services.
 
-**Do not process real prescriptions or customer data using this demonstration deployment.**
+Potential limitations include:
+
+- Render free services may sleep after periods of inactivity.
+- The first request after inactivity may take longer.
+- Free-tier database and storage quotas apply.
+- Third-party service availability and usage limits may affect the demonstration.
+- External API usage may be subject to provider quotas or billing policies.
+
+Check provider dashboards and account usage limits regularly. Do not enable paid services without reviewing the associated costs.
+
+## 10. Security and Responsible Use
+
+MediFlow is a demonstration prototype.
+
+- Use synthetic customer and prescription data only.
+- Do not upload real patient information.
+- Do not use the application for clinical decisions or actual dispensing.
+- Keep all credentials and API keys out of Git.
+- Keep Supabase service role credentials backend-only.
+- Keep prescription storage private.
+- Do not enable development authentication in production.
+- Public registration must remain restricted to customer accounts.
+
+## 11. Related Documentation
+
+- [Project README](../README.md)
+- [Local Deployment Guide](../deployment.md)
+
+The existing local deployment guide is retained separately from this public deployment documentation.
 
 ---
 
-**End of Deployment Guide**
+**MediFlow Pharmacy Platform — Public Demonstration Deployment**
